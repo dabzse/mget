@@ -1,0 +1,219 @@
+name: Build packages and release
+
+# Builds the mget C binary and produces:
+#   * mget_<ver>_amd64.deb
+#   * mget-<ver>-1.x86_64.rpm
+#   * mget.tar.gz / mget.tar.bz2 / mget.tar.xz / mget.tar.lz
+# On a v* tag the artifacts are attached to a GitHub Release; manual runs
+# (workflow_dispatch) just produce the workflow artifacts.
+#
+# The package version is mget's own version, kept in the top-level VERSION file
+# (independent of the vendored wget2 engine version). A v* tag overrides it.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # ===========================================================================
+  # >>> EDIT ME: name and e-mail used as the Maintainer field of the .deb and
+  #     .rpm packages. Replace the placeholder below with your own.
+  # ===========================================================================
+  MAINTAINER: Mihaly Nyilas <dr.dabzse+mget@gmail.com>"
+  # Project homepage embedded in the packages (auto-derived from the repo).
+  HOMEPAGE: "https://github.com/${{ github.repository }}"
+
+jobs:
+  build:
+    name: Build (x86_64)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential make pkg-config \
+            autoconf automake libtool gettext \
+            libssl-dev libidn2-dev libpsl-dev libnghttp2-dev \
+            libpcre2-dev zlib1g-dev libbrotli-dev libzstd-dev \
+            dpkg-dev rpm lzip bzip2 xz-utils gzip file
+
+      - name: Determine version
+        id: ver
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            # A release tag (v1.2.3) is authoritative.
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            # Manual run: use mget's own version from the VERSION file.
+            VERSION="$(tr -d '[:space:]' < VERSION)"
+          fi
+          [ -n "$VERSION" ] || { echo "empty version"; exit 1; }
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Building mget ${VERSION}"
+
+      - name: Build mget
+        run: make -C mgetc -j"$(nproc)"
+
+      - name: Stage files for tarballs
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.ver.outputs.version }}"
+          rm -rf stage dist
+          mkdir -p "stage/mget-${VERSION}" dist
+          install -m0755 mgetc/mget "stage/mget-${VERSION}/mget"
+          install -m0644 mget.1 README.md LICENSE Changes VERSION "stage/mget-${VERSION}/"
+
+      - name: Create .tar.gz / .tar.bz2 / .tar.xz / .tar.lz
+        run: |
+          set -euo pipefail
+          cd stage
+          D="mget-${{ steps.ver.outputs.version }}"
+          tar --gzip  -cf "../dist/mget.tar.gz"  "$D"
+          tar --bzip2 -cf "../dist/mget.tar.bz2" "$D"
+          tar --xz    -cf "../dist/mget.tar.xz"  "$D"
+          tar --lzip  -cf "../dist/mget.tar.lz"  "$D"
+
+      - name: Build .deb
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.ver.outputs.version }}"
+          ROOT="pkg/deb/mget_${VERSION}_amd64"
+
+          mkdir -p "$ROOT/DEBIAN" \
+                   "$ROOT/usr/bin" \
+                   "$ROOT/usr/share/man/man1" \
+                   "$ROOT/usr/share/doc/mget"
+          install -m0755 mgetc/mget "$ROOT/usr/bin/mget"
+          install -m0644 mget.1 "$ROOT/usr/share/man/man1/mget.1"
+          install -m0644 README.md Changes "$ROOT/usr/share/doc/mget/"
+          install -m0644 LICENSE "$ROOT/usr/share/doc/mget/copyright"
+
+          # Ask dpkg which shared libraries the binary needs (this resolves the
+          # Ubuntu t64 package names automatically).
+          mkdir -p debian
+          cat > debian/control <<EOF
+          Source: mget
+          Section: net
+          Priority: optional
+          Maintainer: ${MAINTAINER}
+          Standards-Version: 4.6.2
+
+          Package: mget
+          Architecture: amd64
+          Depends: \${shlibs:Depends}
+          Description: recursive, resumable, parallel downloader with disk-space guardrails
+           mget merges wget1 (-r, -c, -P) and wget2 (--max-threads) behaviour and
+           adds disk-space guardrails.
+          EOF
+          DEPS="$(dpkg-shlibdeps -O -e "$ROOT/usr/bin/mget" | sed -n 's/^shlibs:Depends=//p')"
+          [ -n "$DEPS" ] || { echo "dpkg-shlibdeps produced no dependencies"; exit 1; }
+
+          SIZE="$(du -sk "$ROOT/usr" | cut -f1)"
+          cat > "$ROOT/DEBIAN/control" <<EOF
+          Package: mget
+          Version: ${VERSION}-1
+          Section: net
+          Priority: optional
+          Architecture: amd64
+          Depends: ${DEPS}
+          Installed-Size: ${SIZE}
+          Maintainer: ${MAINTAINER}
+          Homepage: ${HOMEPAGE}
+          Description: recursive, resumable, parallel downloader with disk-space guardrails
+           mget merges the two things people love about the two wgets and adds the one
+           thing neither does well: it understands how much free disk space you have and
+           refuses to fill the disk.
+           .
+           From wget1 it takes recursive download (-r), resume/continue (-c) and the
+           directory prefix (-P). From wget2 it takes the libwget transfer engine with
+           parallel downloads (--max-threads). On top of both it adds a pre-flight
+           free-space report, a configurable reserve, an interactive "this file won't
+           fit - continue?" prompt, a clean resumable pause and in-flight size
+           accounting so parallel downloads cannot collectively overshoot the reserve.
+          EOF
+
+          dpkg-deb --build --root-owner-group "$ROOT" "dist/mget_${VERSION}_amd64.deb"
+
+      - name: Build .rpm
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.ver.outputs.version }}"
+          TOP="${PWD}/pkg/rpm/rpmbuild"
+          mkdir -p "$TOP/BUILD" "$TOP/RPMS" "$TOP/SOURCES" "$TOP/SPECS" "$TOP/SRPMS"
+          install -m0755 mgetc/mget "$TOP/SOURCES/mget"
+          install -m0644 mget.1 README.md Changes LICENSE VERSION "$TOP/SOURCES/"
+
+          cat > "$TOP/SPECS/mget.spec" <<EOF
+          Name:           mget
+          Version:        ${VERSION}
+          Release:        1%{?dist}
+          Summary:        Recursive, resumable, parallel downloader with disk-space guardrails
+          License:        GPL-3.0-or-later
+          URL:            ${HOMEPAGE}
+          Source0:        mget
+          Source1:        mget.1
+          Source2:        README.md
+          Source3:        Changes
+          Source4:        LICENSE
+          Source5:        VERSION
+          BuildArch:      x86_64
+
+          %description
+          mget merges wget1 (-r, -c, -P) and wget2 (--max-threads) behaviour and adds
+          disk-space guardrails: a pre-flight free-space report, a configurable reserve,
+          an interactive "this file won't fit - continue?" prompt, a clean resumable
+          pause and in-flight size accounting.
+
+          %install
+          mkdir -p %{buildroot}%{_bindir} \\
+                   %{buildroot}%{_mandir}/man1 \\
+                   %{buildroot}%{_docdir}/%{name}
+          install -m 0755 %{_sourcedir}/mget %{buildroot}%{_bindir}/mget
+          install -m 0644 %{_sourcedir}/mget.1 %{buildroot}%{_mandir}/man1/mget.1
+          install -m 0644 %{_sourcedir}/README.md %{buildroot}%{_docdir}/%{name}/README.md
+          install -m 0644 %{_sourcedir}/Changes %{buildroot}%{_docdir}/%{name}/Changes
+          install -m 0644 %{_sourcedir}/LICENSE %{buildroot}%{_docdir}/%{name}/LICENSE
+
+          %files
+          %{_bindir}/mget
+          %{_mandir}/man1/mget.1*
+          %{_docdir}/%{name}/README.md
+          %{_docdir}/%{name}/Changes
+          %{_docdir}/%{name}/LICENSE
+          EOF
+
+          rpmbuild -bb --define "_topdir $TOP" "$TOP/SPECS/mget.spec"
+          find "$TOP/RPMS" -name '*.rpm' -exec cp -v {} dist/ \;
+
+      - name: Show produced artifacts
+        run: ls -l dist/
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mget-packages
+          path: dist/*
+
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "mget ${TAG}" --generate-notes
+          fi

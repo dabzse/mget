@@ -1,0 +1,58 @@
+# ---------------------------------------------------------------------------
+# mget
+# ---------------------------------------------------------------------------
+# The vendored wget2 tree under mgetc/vendor/wget2/ is built *in place*, so we
+# keep its source tracked (a clean `make` must work) and ignore only the files
+# that configure / make / libtool generate.
+
+# --- Built artifacts ---------------------------------------------------------
+# the final static binary
+/mgetc/mget
+# intermediate binary built by the Makefile
+/mgetc/vendor/wget2/src/wget2
+
+# --- Build scratch from test runs -------------------------------------------
+/mgetc/tmp/
+
+# --- Object files, libtool objects and archives ------------------------------
+*.o
+*.lo
+*.la
+*.a
+.libs/
+.deps/
+.dirstamp
+
+# --- configure / autoheader output ------------------------------------------
+config.h
+config.log
+config.status
+config.cache
+libtool
+stamp-h1
+stamp-h2
+
+# --- Generated headers and pkg-config file ----------------------------------
+# (wgetver.h is generated from wgetver.h.in; wget.h is real source)
+wgetver.h
+libwget.pc
+# mget's own version header, generated from the top-level VERSION file
+/mgetc/src/mget_version.h
+
+# --- configure-generated Makefiles ------------------------------------------
+# Our own hand-written mgetc/Makefile is re-included below.
+Makefile
+!/mgetc/Makefile
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+
+# ---------------------------------------------------------------------------
+# Editors / OS
+# ---------------------------------------------------------------------------
+*.swp
+*~
+.DS_Store

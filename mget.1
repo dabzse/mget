@@ -1,0 +1,252 @@
+.\" Manual page for mget - a wget1+wget2 hybrid downloader with disk-space guardrails
+.\" Format: roff (man). View with:  man ./mget.1
+.TH MGET 1 "2026-11-29" "mget 1.0.0" "User Commands"
+.SH NAME
+mget \- recursive, resumable, parallel downloader with disk-space guardrails
+.SH SYNOPSIS
+.B mget
+.RI [ options ]...
+.RI [ URL ]...
+.SH DESCRIPTION
+.B mget
+combines the two behaviours people want from the GNU wgets and adds the one
+thing neither does well: it understands how much free disk space you have, and
+it refuses to fill the disk.
+.PP
+From
+.B wget1
+it takes recursive downloading
+.RB ( \-r ),
+resume/continue
+.RB ( \-c )
+and the directory prefix
+.RB ( \-P ),
+running jobs sequentially when you ask it to.
+From
+.B wget2
+it takes the libwget transfer engine with parallel downloads
+.RB ( \-\-max\-threads )
+and the full HTTP/1.1, HTTP/2, TLS, cookie, redirect, metalink and chunked
+download machinery.
+On top of both it adds a set of disk\-space guardrails: a pre\-flight
+free\-space report, a configurable reserve, an interactive
+\(lqthis file won't fit \- continue?\(rq prompt, a clean resumable pause before
+the filesystem fills up, automatic serialisation when space runs low, and
+per\-file size accounting so parallel downloads can never collectively
+overshoot the reserve.
+.PP
+.B mget
+is non\-interactive by default and is well suited to unattended mirroring runs.
+.PP
+A second, self\-contained implementation of the same idea, written in Python
+(standard library only), is shipped as
+.BR mget.py .
+.SH OPTIONS
+.SS Basic startup options
+.TP
+.B \-h, \-\-help
+Print a help message describing all of the command\-line options.
+.TP
+.B \-V, \-\-version
+Display the version of
+.B mget
+and exit.
+.TP
+.B \-o, \-\-output\-file=\fIFILE\fR
+Write messages to
+.IR FILE ,
+or
+.B \-
+for standard output.
+.TP
+.B \-a, \-\-append\-output=\fIFILE\fR
+Like
+.BR \-o ,
+but append to
+.I FILE
+instead of truncating it.
+.TP
+.B \-d, \-\-debug
+Print debugging messages.
+.TP
+.B \-v, \-\-verbose
+Print more messages (on by default).
+.TP
+.B \-q, \-\-quiet
+Print no messages except debugging messages.
+.TP
+.B \-i, \-\-input\-file=\fIFILE\fR
+Read URLs from
+.IR FILE ,
+or
+.B \-
+for standard input.
+.TP
+.B \-b, \-\-background
+Go to the background immediately after startup.
+.TP
+.B \-\-config=\fIFILE\fR
+Path to the initialization file (default
+.IR ~/.config/wget/wget2rc ).
+.SS Download options
+.TP
+.B \-c, \-\-continue
+Continue (resume) a partial download. If the server supports range requests,
+.B mget
+asks only for the missing tail of the file and appends it, so a half\-finished
+file from an earlier run is completed instead of being downloaded again.
+.TP
+.B \-\-max\-threads=\fIN\fR
+Maximum number of concurrent downloader threads (default 5). This is the
+wget2\-style parallelism control.
+.TP
+.B \-\-order=\fIMODE\fR
+Choose the order in which queued files are picked. Valid values are
+.BR none " (queue order, the default),"
+.BR smallest " (smallest file first)"
+and
+.BR largest " (largest file first)."
+The aliases
+.B asc
+and
+.B desc
+are also accepted.
+If a file's size is not yet known it is probed with a cheap
+.B HEAD
+request first, so the queue can still be ranked. Smallest\-first is handy for
+clearing many tiny files quickly; largest\-first grabs the big items while
+bandwidth is free.
+.TP
+.B \-Q, \-\-quota=\fIN\fR
+Stop once
+.I N
+bytes have been transferred in total (default 0 = unlimited). The value
+accepts the usual suffixes, e.g.
+.BR 10G .
+.SS Recursion options
+.TP
+.B \-r, \-\-recursive
+Recursive download: follow links in HTML, XHTML, CSS, RSS, Atom and sitemap
+files, recreating the directory structure locally.
+.TP
+.B \-l, \-\-level=\fIN\fR
+Maximum recursion depth (default 5;
+.B inf
+for unlimited).
+.TP
+.B \-m, \-\-mirror
+Turn on mirroring options
+.RB ( \-r \-N \-l inf ).
+.TP
+.B \-\-robots=\fIon|off\fR
+Respect the Robot Exclusion Standard (on by default).
+.SS Directory options
+.TP
+.B \-P, \-\-directory\-prefix=\fIDIR\fR
+Save files beneath
+.IR DIR .
+An absolute path (for example
+.IR ~/Downloads/Linux_ISO/ )
+is used as\-is, as in wget1; a relative path is resolved against the current
+directory.
+.TP
+.B \-x, \-\-force\-directories
+Create a full directory hierarchy even when not retrieving recursively.
+.TP
+.B \-\-host\-directories=\fIon|off\fR
+Create one directory per host when retrieving recursively (on by default).
+.SS Disk\-space guardrails
+These options are the reason
+.B mget
+exists. They work together to keep the filesystem from filling up and leaving
+every file truncated.
+.TP
+.B \-\-disk\-reserve=\fIBYTES\fR
+Always keep at least this many bytes free on the target filesystem, regardless
+of the percentage rule. Accepts suffixes, e.g.
+.BR 512M " or " 2G .
+Default 0.
+.TP
+.B \-\-disk\-min\-free=\fIPCT\fR
+Pause downloads when free space drops below this percentage of the filesystem
+(default 5). The effective floor is the larger of
+.B \-\-disk\-reserve
+and this percentage.
+.TP
+.B \-\-disk\-warn\-free=\fIPCT\fR
+Print a warning when free space drops below this percentage of the filesystem
+(default 10).
+.TP
+.B \-\-disk\-assume=\fIask|yes|no\fR
+What to do when a single file will not fit into the free space:
+.RS
+.IP "\fBask\fR" 4
+Prompt
+.RB \(lq Continue downloading it anyway? [y/N] \(rq.
+When standard input is not a terminal, warn and continue. This is the default.
+.IP "\fByes\fR" 4
+Warn but always continue.
+.IP "\fBno\fR" 4
+Skip the file.
+.RE
+.TP
+.B \-\-disk\-serialize=\fIon|off\fR
+When free disk space is low, download only one file at a time so that at most a
+single file can be left incomplete. Enabled by default; disable with
+.BR \-\-no\-disk\-serialize .
+.PP
+When these guardrails trigger
+.I during
+a download, the active transfer is aborted cleanly and the partial file is
+left on disk, so a later
+.B "mget \-c"
+run resumes it where it stopped.
+.PP
+In addition, every active download reserves its expected
+.B Content\-Length
+in a shared ledger. Before another file is accepted, the bytes already reserved
+by in\-flight downloads (other than the file itself) are subtracted from the
+free space, so a group of parallel downloads can never collectively overshoot
+the reserve. Reservations are released when a job finishes or is freed.
+.SS Other options
+.B mget
+inherits the complete wget2 option set \- TLS and certificate handling, HTTP
+headers, proxies, cookies, authentication, retries, timeouts, recursion
+filters, metalink, statistics and more. Run
+.B mget \-\-help
+for the full list, or see the wget2 manual.
+.SH EXAMPLES
+.TP
+Recursive, resumable, parallel, keeping 2 GiB free:
+.EX
+  mget \-r \-c \-\-max\-threads 8 \-\-disk\-reserve 2G \-P /backup https://example.com/
+.EE
+.TP
+Never let free space fall below 5 %, and skip anything that would cross the line:
+.EX
+  mget \-r \-\-disk\-min\-free 5 \-\-disk\-assume no https://example.com/iso/
+.EE
+.TP
+Download a list smallest\-first, one at a time (space is tight):
+.EX
+  mget \-\-order smallest \-\-max\-threads 1 \-i urls.txt
+.EE
+.TP
+Cap a mirror run at 10 GiB:
+.EX
+  mget \-r \-\-quota 10G \-P /mirror https://example.com/
+.EE
+.SH EXIT STATUS
+.B mget
+returns 0 on success, a non\-zero value if any download failed, and the usual
+shell codes for usage errors.
+.SH SEE ALSO
+.BR wget (1),
+.BR wget2 (1)
+.SH LICENSE
+.B mget
+is distributed under the GNU General Public License, version 3 or later. It
+links against libwget from wget2, which is itself GPLv3\-or\-later; the combined
+work is therefore GPLv3\-or\-later as well. See the
+.B LICENSE
+file in the source distribution.
