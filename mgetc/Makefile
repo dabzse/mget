@@ -28,7 +28,7 @@ all: $(BIN)
 # --------------------------------------------------------------------------
 
 $(VENDOR)/config.h:
-	cd $(VENDOR) && ./configure --disable-docs --disable-man
+	cd $(VENDOR) && touch aclocal.m4 config.h.in && find . -name Makefile.in -exec touch {} + && touch configure && ./configure --disable-docs --disable-man
 
 $(VENDOR)/lib/.libs/libgnu.a: $(VENDOR)/config.h
 	$(MAKE) -j$(JOBS) -C $(VENDOR)/lib
