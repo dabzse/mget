@@ -24,7 +24,7 @@ env:
   # >>> EDIT ME: name and e-mail used as the Maintainer field of the .deb and
   #     .rpm packages. Replace the placeholder below with your own.
   # ===========================================================================
-  MAINTAINER: Mihaly Nyilas <dr.dabzse+mget@gmail.com>"
+  MAINTAINER: "Mihaly Nyilas <dr.dabzse+mget@gmail.com>"
   # Project homepage embedded in the packages (auto-derived from the repo).
   HOMEPAGE: "https://github.com/${{ github.repository }}"
 
