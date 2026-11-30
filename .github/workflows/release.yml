@@ -72,7 +72,7 @@ jobs:
           rm -rf stage dist
           mkdir -p "stage/mget-${VERSION}" dist
           install -m0755 mgetc/mget "stage/mget-${VERSION}/mget"
-          install -m0644 mget.1 README.md LICENSE Changes VERSION "stage/mget-${VERSION}/"
+          install -m0644 mget.1 README.md LICENSE CHANGES.md VERSION "stage/mget-${VERSION}/"
 
       - name: Create .tar.gz / .tar.bz2 / .tar.xz / .tar.lz
         run: |
@@ -96,7 +96,7 @@ jobs:
                    "$ROOT/usr/share/doc/mget"
           install -m0755 mgetc/mget "$ROOT/usr/bin/mget"
           install -m0644 mget.1 "$ROOT/usr/share/man/man1/mget.1"
-          install -m0644 README.md Changes "$ROOT/usr/share/doc/mget/"
+          install -m0644 README.md CHANGES.md "$ROOT/usr/share/doc/mget/"
           install -m0644 LICENSE "$ROOT/usr/share/doc/mget/copyright"
 
           # Ask dpkg which shared libraries the binary needs (this resolves the
@@ -152,7 +152,7 @@ jobs:
           TOP="${PWD}/pkg/rpm/rpmbuild"
           mkdir -p "$TOP/BUILD" "$TOP/RPMS" "$TOP/SOURCES" "$TOP/SPECS" "$TOP/SRPMS"
           install -m0755 mgetc/mget "$TOP/SOURCES/mget"
-          install -m0644 mget.1 README.md Changes LICENSE VERSION "$TOP/SOURCES/"
+          install -m0644 mget.1 README.md CHANGES.md LICENSE VERSION "$TOP/SOURCES/"
 
           cat > "$TOP/SPECS/mget.spec" <<EOF
           Name:           mget
@@ -164,7 +164,7 @@ jobs:
           Source0:        mget
           Source1:        mget.1
           Source2:        README.md
-          Source3:        Changes
+          Source3:        CHANGES.md
           Source4:        LICENSE
           Source5:        VERSION
           BuildArch:      x86_64
@@ -182,14 +182,14 @@ jobs:
           install -m 0755 %{_sourcedir}/mget %{buildroot}%{_bindir}/mget
           install -m 0644 %{_sourcedir}/mget.1 %{buildroot}%{_mandir}/man1/mget.1
           install -m 0644 %{_sourcedir}/README.md %{buildroot}%{_docdir}/%{name}/README.md
-          install -m 0644 %{_sourcedir}/Changes %{buildroot}%{_docdir}/%{name}/Changes
+          install -m 0644 %{_sourcedir}/CHANGES.md %{buildroot}%{_docdir}/%{name}/CHANGES.md
           install -m 0644 %{_sourcedir}/LICENSE %{buildroot}%{_docdir}/%{name}/LICENSE
 
           %files
           %{_bindir}/mget
           %{_mandir}/man1/mget.1*
           %{_docdir}/%{name}/README.md
-          %{_docdir}/%{name}/Changes
+          %{_docdir}/%{name}/CHANGES.md
           %{_docdir}/%{name}/LICENSE
           EOF
 
