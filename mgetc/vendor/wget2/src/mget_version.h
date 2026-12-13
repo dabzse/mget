@@ -1,1 +1,1 @@
-#define MGET_VERSION "1.0.0"
+#define MGET_VERSION "1.0.1"
