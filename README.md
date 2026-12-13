@@ -74,15 +74,16 @@ python3 mget.py -r -P /backup https://example.com/files/
 * **`--disk-reserve BYTES`** — always keep at least this many bytes free
   regardless of the percentage rule.
 * **`--disk-min-free PCT`** — pause when free space drops below this percentage
-  of the filesystem (default `5`). Together with `--disk-reserve`, the larger of
+  of the filesystem (default `0`). Together with `--disk-reserve`, the larger of
   the two is used as the floor.
 * **`--disk-warn-free PCT`** — warn when free space drops below this percentage
   (default `10`).
 * **`--disk-assume ask|yes|no`** — what to do when a file will not fit:
-  * `ask` (default) — prompt `Continue downloading it anyway? [y/N]`; when stdin
+  * `no` (default) — warn (`[ path -> size ]`), skip the file, and print a
+    summary of skipped files at the end.
+  * `ask` — prompt `Continue downloading it anyway? [y/N]`; when stdin
     is not a terminal it warns and continues.
   * `yes` — always continue (warn only).
-  * `no` — skip the file.
 * **Resumable pause** — if free space hits the floor *during* a download, the
   active transfers are aborted cleanly, leaving `.part`-style partials that a
   later `mget -c` run resumes.

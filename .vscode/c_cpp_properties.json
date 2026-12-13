@@ -1,0 +1,22 @@
+{
+    "configurations": [
+        {
+            "name": "Linux",
+            "includePath": [
+                "${workspaceFolder}/mgetc/src",
+                "${workspaceFolder}/mgetc/vendor/wget2",
+                "${workspaceFolder}/mgetc/vendor/wget2/include/wget",
+                "${workspaceFolder}/mgetc/vendor/wget2/lib",
+                "${workspaceFolder}/mgetc/vendor/wget2/src"
+            ],
+            "defines": [
+                "HAVE_CONFIG_H",
+                "SYSCONFDIR=\"/usr/local/etc/\"",
+                "LOCALEDIR=\"/usr/local/share/locale\""
+            ],
+            "cStandard": "c11",
+            "intelliSenseMode": "linux-gcc-x64"
+        }
+    ],
+    "version": 4
+}

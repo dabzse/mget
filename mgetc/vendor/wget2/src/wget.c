@@ -292,6 +292,9 @@ static volatile bool
 static long long
 	disk_reserved_bytes; // bytes reserved by in-flight downloads (protected by disk_mutex)
 
+static wget_vector
+	*disk_skipped; // formatted "[ path -> size ]" entries skipped due to insufficient disk space
+
 static wget_thread_cond
 	main_cond,   // is signaled whenever a job is done
 	worker_cond; // is signaled whenever a job is added
@@ -499,13 +502,20 @@ static void disk_preflight(void)
 	long long floor_bytes = disk_min_free_bytes();
 	char buf_total[32], buf_avail[32], buf_floor[32];
 
-	info_printf(_("Disk space on '%s': %s free of %s (reserving %s).\n"),
-		disk_target_path(),
-		wget_human_readable(buf_avail, sizeof(buf_avail), avail),
-		wget_human_readable(buf_total, sizeof(buf_total), total),
-		wget_human_readable(buf_floor, sizeof(buf_floor), floor_bytes));
+	if (floor_bytes > 0) {
+		info_printf(_("Disk space on '%s': %s free of %s (reserving %s).\n"),
+			disk_target_path(),
+			wget_human_readable(buf_avail, sizeof(buf_avail), avail),
+			wget_human_readable(buf_total, sizeof(buf_total), total),
+			wget_human_readable(buf_floor, sizeof(buf_floor), floor_bytes));
+	} else {
+		info_printf(_("Disk space on '%s': %s free of %s.\n"),
+			disk_target_path(),
+			wget_human_readable(buf_avail, sizeof(buf_avail), avail),
+			wget_human_readable(buf_total, sizeof(buf_total), total));
+	}
 
-	if (avail < floor_bytes) {
+	if (floor_bytes > 0 && avail < floor_bytes) {
 		error_printf(_("WARNING: free disk space is already below the reserve - downloads may pause immediately.\n"));
 	} else if (config.disk_warn_free_pct > 0 && total > 0
 		&& avail < total / 100 * config.disk_warn_free_pct) {
@@ -513,6 +523,39 @@ static void disk_preflight(void)
 			wget_human_readable(buf_avail, sizeof(buf_avail), avail),
 			config.disk_warn_free_pct);
 	}
+}
+
+static void disk_record_skipped(const char *fname, const char *sizestr)
+{
+	char *entry = wget_aprintf("[ %s -> %s ]", fname, sizestr);
+
+	if (!entry)
+		return;
+
+	wget_thread_mutex_lock(disk_mutex);
+	if (!disk_skipped)
+		disk_skipped = wget_vector_create(8, NULL);
+	if (disk_skipped)
+		wget_vector_add(disk_skipped, entry);
+	else
+		xfree(entry);
+	wget_thread_mutex_unlock(disk_mutex);
+}
+
+static void disk_skipped_report(void)
+{
+	wget_thread_mutex_lock(disk_mutex);
+	if (disk_skipped && wget_vector_size(disk_skipped) > 0) {
+		error_printf(_("\nSkipped due to insufficient disk space (%d):\n"),
+			wget_vector_size(disk_skipped));
+		for (int i = 0; i < wget_vector_size(disk_skipped); i++) {
+			const char *entry = wget_vector_get(disk_skipped, i);
+			if (entry)
+				error_printf("  %s\n", entry);
+		}
+	}
+	wget_vector_free(&disk_skipped);
+	wget_thread_mutex_unlock(disk_mutex);
 }
 
 // Returns true if a file of 'size' bytes should be downloaded, false to skip it.
@@ -554,8 +597,13 @@ static bool disk_fits(JOB *job, long long size, const char *name)
 	}
 
 	if (config.disk_assume == DISK_ASSUME_NO) {
-		error_printf(_("Skipping '%s' (%s): won't fit in %s free space (reserve %s).\n"),
-			fname, sizestr, availstr, floorstr);
+		if (floor_bytes > 0)
+			error_printf(_("WARNING: skipping [ %s -> %s ] (won't fit in %s free space, reserve %s).\n"),
+				fname, sizestr, availstr, floorstr);
+		else
+			error_printf(_("WARNING: skipping [ %s -> %s ] (won't fit in %s free space).\n"),
+				fname, sizestr, availstr);
+		disk_record_skipped(fname, sizestr);
 		return false;
 	}
 
@@ -584,6 +632,9 @@ static bool disk_fits(JOB *job, long long size, const char *name)
 		ret = false;
 
 	wget_thread_mutex_unlock(disk_mutex);
+
+	if (!ret)
+		disk_record_skipped(fname, sizestr);
 
 	return ret;
 }
@@ -1826,6 +1877,7 @@ int main(int argc, const char **argv)
 	}
 
 	print_progress_report(start_time);
+	disk_skipped_report();
 	if (config.progress == PROGRESS_TYPE_NONE
 		&& (config.recursive || config.page_requisites || (config.input_file && quota != 0)) && quota)
 	{
@@ -4251,9 +4303,9 @@ static int get_header(wget_http_response *resp, void *context)
 		// Job reuse?
 		xfree(ctx->job->sig_filename);
 
-		// Disk-space guardrail: ask/skip when the file does not fit into the free space.
+		// Disk-space guardrail: warn and skip when the file does not fit into the free space.
 		if (!config.output_document && resp->content_length > 0) {
-			if (!disk_fits(ctx->job, (long long) resp->content_length, last_component(dest))) {
+			if (!disk_fits(ctx->job, (long long) resp->content_length, dest)) {
 				ret = 0; // file intentionally skipped
 				goto out;
 			}

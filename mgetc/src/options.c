@@ -1403,9 +1403,9 @@ struct config config = {
 	.dots_in_line = 50,
 	.dot_spacing = 10,
 	.follow_sitemaps = true,
-	.disk_min_free_pct = 5,
+	.disk_min_free_pct = 0,
 	.disk_warn_free_pct = 10,
-	.disk_assume = DISK_ASSUME_ASK,
+	.disk_assume = DISK_ASSUME_NO,
 	.order = ORDER_NONE,
 	.disk_serialize = 1
 };
@@ -1668,13 +1668,13 @@ static const struct optionw options[] = {
 	{ "disk-assume", &config.disk_assume, parse_assume, 1, 0,
 		SECTION_DOWNLOAD,
 		{ "Action when a file does not fit into the free disk\n",
-		  "space: ask, yes or no. (default: ask)\n"
+		  "space: ask, yes or no. (default: no)\n"
 		}
 	},
 	{ "disk-min-free", &config.disk_min_free_pct, parse_integer, 1, 0,
 		SECTION_DOWNLOAD,
 		{ "Pause downloading when free disk space drops below\n",
-		  "this percentage of the filesystem. (default: 5)\n"
+		  "this percentage of the filesystem. (default: 0)\n"
 		}
 	},
 	{ "disk-reserve", &config.disk_reserve, parse_numbytes, 1, 0,
